@@ -1,0 +1,353 @@
+---
+title: lcc m68k/bsd backend - study and implementation path
+---
+flowchart TB
+    %% Companion to docs/tasks.md (task IDs) and docs/strategy.md.
+    %% Node shapes:  ([stadium]) = study/research input,  [rect] = task,
+    %%               [(cylinder)] = output artifact,  {{hexagon}} = external dependency.
+    %% Edges:  A --> B  hard prerequisite (needs:)
+    %%         A --o B  suggested order / soft dependency
+    %%         A -.-> B input feeds task (or artifact reused as input)
+    %%         A ==> B  task produces artifact
+    %% Classes: done, todo, optional, input, artifact, external.
+
+    subgraph LEGEND["Legend"]
+        direction LR
+        lg_in(["study input"]):::input
+        lg_task["task (todo)"]:::todo
+        lg_done["task (done)"]:::done
+        lg_opt["task (optional)"]:::optional
+        lg_art[("output artifact")]:::artifact
+        lg_ext{{"external dependency"}}:::external
+        lg_in -. feeds .-> lg_task
+        lg_task == produces ==> lg_art
+        lg_done -- needs --> lg_task
+        lg_task --o|order| lg_opt
+    end
+
+    %% ------------------------------------------------------------------
+    subgraph M0["M0 Orientation and ABI discovery (3.5-6 d)"]
+        in_spec(["interface4.pdf spec sections 1-11<br/>dags 5, flags 6, functions 10"]):::input
+        in_sym(["rcc -target=symbolic<br/>dag dumps of tiny C files"]):::input
+        in_lburg(["lburg.1 + lburg paper<br/>rules, costs, chain rules"]):::input
+        in_ref(["Reference backends<br/>mips.md, sparc.md, x86.md"]):::input
+        in_gen(["src/gen.c + src/config.h<br/>allocator, target, clobber, spill"]):::input
+        in_gcc(["m68k-linux-gnu-gcc -S, port flags<br/>ABI and idiom oracle"]):::input
+        in_port(["Port docs and libc asm<br/>CLAUDE.md, docs/porting/, D-records"]):::input
+        in_gas(["GNU as m68k syntax<br/>directives, % registers, .L labels"]):::input
+
+        L1["L1 Read the spec"]:::todo
+        L2["L2 Look at dags"]:::todo
+        L3["L3 Learn lburg"]:::todo
+        L4["L4 Side-by-side trace<br/>mips.md vs x86.md"]:::todo
+        L5["L5 Register allocator contract"]:::todo
+        A1["A1 ABI probe corpus"]:::done
+        A2["A2 ABI document"]:::done
+        A3["A3 Assembler dialect check"]:::done
+        D1["D1 Decide and log"]:::done
+        in_up(["Upstream expectations<br/>README, CPYRIGHT; dormant since 2014"]):::input
+        U1["U1 Ask upstream now<br/>moved from M7"]:::todo
+
+        ar_abi[("docs/abi.md<br/>docs/abi-probes/")]:::artifact
+        ar_strat[("docs/strategy.md<br/>decision log")]:::artifact
+    end
+
+    in_spec -.-> L1
+    in_sym -.-> L2
+    in_lburg -.-> L3
+    in_ref -.-> L4
+    in_gen -.-> L5
+    L1 --o L2
+    L1 --o L4
+    L3 --o L4
+    L4 --o L5
+    in_gcc -.-> A1
+    in_port -.-> A1
+    A1 --> A2
+    A1 --> A3
+    in_gas -.-> A3
+    A2 --> D1
+    A3 --> D1
+    A2 ==> ar_abi
+    A3 ==> ar_abi
+    D1 ==> ar_strat
+    in_up -.-> U1
+    ar_strat -.-> U1
+
+    %% ------------------------------------------------------------------
+    subgraph M1["M1 Skeleton (2.5-4.5 d)"]
+        in_style(["Upstream C89 style<br/>src/*.c conventions"]):::input
+        in_dagck(["src/dagcheck.md + etc/ops.c<br/>operator list, sizeop"]):::input
+
+        S0["S0 Code standard + clangd"]:::done
+        S1["S1 Environment hygiene"]:::done
+        S2["S2 Cross-test loop"]:::done
+        S3["S3 Wire the target"]:::todo
+        S4["S4 Interface record<br/>metrics and flags"]:::todo
+        S5["S5 Data-side functions"]:::todo
+        S6["S6 Stubs for the rest"]:::todo
+
+        ar_tool[("docs/style.md, .clangd,<br/>.clang-format, gen-ccdb.sh")]:::artifact
+        ar_c2s[("m68k-scripts/c2s.sh")]:::artifact
+        ar_md1[("src/m68k.md<br/>%term block, Interface record")]:::artifact
+        ar_bind[("src/bind.c entry<br/>makefile rules")]:::artifact
+        ar_md2[("src/m68k.md<br/>segment, defconst, defstring, ...")]:::artifact
+    end
+
+    S1 --> L2
+    S1 --> S0
+    in_style -.-> S0
+    S0 ==> ar_tool
+    A3 --> S2
+    S2 ==> ar_c2s
+    D1 --> S3
+    L3 --o S3
+    in_dagck -.-> S3
+    in_ref -.-> S3
+    S3 ==> ar_md1
+    S3 ==> ar_bind
+    A2 --> S4
+    S3 --> S4
+    L1 --o S4
+    in_spec -.-> S4
+    ar_abi -.-> S4
+    S4 ==> ar_md1
+    S2 --> S5
+    S4 --> S5
+    in_gas -.-> S5
+    S5 ==> ar_md2
+    S3 --> S6
+    S6 ==> ar_md2
+
+    %% ------------------------------------------------------------------
+    subgraph M2["M2 Integer straight-line code (12.5-21 d)"]
+        in_prm(["M68000 PRM, 68030 and 68881/2 manuals<br/>EA modes, CCR, cmp order, movem masks"]):::input
+
+        R1["R1 Registers<br/>rmap, tmask/vmask, d-regs only"]:::todo
+        R2["R2 Frame<br/>function(), movem, narrow params"]:::todo
+        G1["G1 Constants and addresses<br/>a0/a1 scratch for derefs"]:::todo
+        G2["G2 Integer ALU<br/>two-address idiom"]:::todo
+        G3["G3 Mul/div/rem<br/>muls.l, divsl.l"]:::todo
+        G4["G4 Conversions"]:::todo
+        G5["G5 Control flow"]:::todo
+        G6["G6 Calls and returns<br/>a0+d0 pointers, caller extends"]:::todo
+        V1["V1 First end-to-end checkpoint"]:::todo
+
+        ar_md3[("src/m68k.md<br/>registers, rmap, function()")]:::artifact
+        ar_md4[("src/m68k.md<br/>integer grammar rules")]:::artifact
+        ar_sbk[("first golden .s files")]:::artifact
+    end
+
+    A2 --> R1
+    S6 --> R1
+    L5 --o R1
+    in_gen -.-> R1
+    R1 --> R2
+    ar_abi -.-> R2
+    in_ref -.-> R2
+    R1 ==> ar_md3
+    R2 ==> ar_md3
+    R1 --> G1
+    in_prm -.-> G1
+    G1 --> G2
+    in_ref -.-> G2
+    G1 --> G3
+    G1 --> G4
+    G1 --> G5
+    in_prm -.-> G5
+    R2 --> G6
+    G1 --> G6
+    ar_abi -.-> G6
+    G1 ==> ar_md4
+    G2 ==> ar_md4
+    G3 ==> ar_md4
+    G4 ==> ar_md4
+    G5 ==> ar_md4
+    G6 ==> ar_md4
+    G2 --> V1
+    G3 --> V1
+    G4 --> V1
+    G5 --> V1
+    G6 --> V1
+    in_gcc -.-> V1
+    V1 ==> ar_sbk
+
+    %% ------------------------------------------------------------------
+    subgraph M3["M3 Execution and first test programs (6.5-14 d)"]
+        in_harness(["Port QEMU harness<br/>04-emulators.md, userland-e2e, FIFO console"]):::input
+        in_link(["Port link inputs<br/>crt0.o, libc.a, elf32-m68k.lds, elf2aout"]):::input
+        in_run(["src/run.sh, tst/*.c + *.0<br/>x86/linux/tst layout"]):::input
+        in_x86gold(["x86/linux/tst/*.1bk<br/>seed goldens: same ILP32 sizes"]):::input
+
+        E1["E1 Wire to QEMU harness<br/>stdin, stdout, exit status"]:::todo
+        E2["E2 First hello<br/>first ABI interop test"]:::todo
+        E3["E3 Test runner"]:::todo
+        T1["T1 8q, array, sort, incr"]:::todo
+        T2["T2 limits, switch, wf1, init"]:::todo
+        T3["T3 fields, yacc"]:::todo
+        T4["T4 struct; front, stdarg, spill<br/>after C1, C2, C5"]:::todo
+
+        ar_entry[("harness entry script<br/>port paths as variables")]:::artifact
+        ar_runner[("m68k-scripts test runner")]:::artifact
+        ar_1bk[("m68k/bsd/tst/*.1bk<br/>seeded from x86/linux; port gcc as tiebreaker")]:::artifact
+    end
+
+    S2 --> E1
+    in_harness -.-> E1
+    in_link -.-> E1
+    E1 ==> ar_entry
+    E1 --> E2
+    V1 --> E2
+    E2 --> E3
+    in_run -.-> E3
+    in_x86gold -.-> E3
+    in_gcc -. tiebreaker .-> E3
+    E3 ==> ar_runner
+    E3 ==> ar_1bk
+    E3 --> T1
+    T1 --o T2
+    T2 --o T3
+
+    %% ------------------------------------------------------------------
+    subgraph M4["M4 Completeness (12-20 d)"]
+        in_ieee(["IEEE 754 single/double<br/>68881 rounding, NaN compares"]):::input
+
+        C1["C1 Block moves<br/>ASGNB, ARGB, blk*"]:::todo
+        C2["C2 Struct return/args<br/>match gcc: d0, d0:d1, fp0, a1<br/>real case: inet_makeaddr"]:::todo
+        C3["C3 Varargs"]:::todo
+        C4["C4 Register pressure / spill"]:::todo
+        C5["C5 Floating point<br/>68881/2, FREG fp0-fp7<br/>long double = double; paranoia informational"]:::todo
+        C6["C6 Coverage sweep"]:::todo
+
+        ar_md5[("src/m68k.md<br/>blk*, struct and FP rules")]:::artifact
+        ar_stdarg[("include/m68k/bsd/stdarg.h")]:::artifact
+        ar_cov[("unsupported-operator checklist")]:::artifact
+    end
+
+    V1 --> C1
+    in_ref -.-> C1
+    C1 --> C2
+    G6 --> C2
+    ar_abi -.-> C2
+    in_ref -.-> C2
+    G6 --> C3
+    T1 --o C4
+    in_gen -.-> C4
+    V1 --> C5
+    in_prm -.-> C5
+    in_ieee -.-> C5
+    C5 --> C6
+    in_dagck -.-> C6
+    in_sym -.-> C6
+    C1 ==> ar_md5
+    C2 ==> ar_md5
+    C5 ==> ar_md5
+    C3 ==> ar_stdarg
+    C6 ==> ar_cov
+    C1 --> T4
+    C2 --> T4
+    C5 --> T4
+
+    %% ------------------------------------------------------------------
+    subgraph M5["M5 Driver, headers, libraries (2.5-5 d)"]
+        in_drv(["etc/linux.c driver template<br/>cpp, com, as, ld arrays, LCCDIR ifndef"]):::input
+        in_hdr(["Port headers<br/>stdint.h, /usr/include"]):::input
+
+        D2["D2 Host file etc/bsd.c<br/>one file: cross and native"]:::todo
+        D3["D3 Headers<br/>int64_t guard, float.h LDBL = DBL, limits.h"]:::todo
+        D4["D4 Library bits<br/>-b, -n unsupported"]:::todo
+        D5["D5 Makefile and docs<br/>no makefile.nt / custom.mk"]:::todo
+
+        ar_cross[("etc/bsd.c<br/>native defaults, -D overrides for cross:<br/>tools, lds, crt0, elf2aout")]:::artifact
+        ar_inc[("include/m68k/bsd/*.h")]:::artifact
+        ar_lib[("lib/ assert, yynull for target")]:::artifact
+        ar_mk[("makefile,<br/>doc/install.html")]:::artifact
+    end
+
+    E1 --> D2
+    in_drv -.-> D2
+    in_link -.-> D2
+    D2 ==> ar_cross
+    C3 --> D3
+    C5 --> D3
+    in_hdr -.-> D3
+    D3 ==> ar_inc
+    D2 --> D4
+    D4 ==> ar_lib
+    D2 --> D5
+    D5 ==> ar_mk
+
+    %% ------------------------------------------------------------------
+    subgraph M6["M6 Running lcc natively on the port (4-8.5 d)"]
+        in_m17(["Port M17 / D55 notes<br/>native libc features, limits"]):::input
+
+        H1["H1 Target inventory"]:::todo
+        H1b["H1b Assembler subset spec<br/>handover 1 now, 2 after U2"]:::todo
+        H2["H2 Cross-build lcc for the port<br/>HOSTFILE=etc/bsd.c, native defaults"]:::todo
+        H3["H3 Run tst/ natively"]:::todo
+        H5["H5 Performance and memory"]:::todo
+
+        ar_subset[("assembler subset spec<br/>acceptance test for native as")]:::artifact
+        ar_native[("lcc, cpp, rcc binaries for the port<br/>built with m68k gcc")]:::artifact
+        ar_memrep[("size and heap report to port")]:::artifact
+    end
+
+    ex_asld{{"Native as/ld project<br/>separate agent, PIC32 tools as template"}}:::external
+    ex_vm{{"Port VM / dynamic user size<br/>256 KB user window today"}}:::external
+
+    in_m17 -.-> H1
+    A3 --> H1b
+    H1b ==> ar_subset
+    ar_subset -. handover .-> ex_asld
+    D2 --> H2
+    H1 --> H2
+    ar_cross -. reused .-> H2
+    H2 ==> ar_native
+    H2 --> H3
+    ex_asld --> H3
+    H3 --> H5
+    ex_vm -.-> H5
+    H5 ==> ar_memrep
+
+    %% ------------------------------------------------------------------
+    subgraph M7["M7 Upstream preparation (2.5-5.5 d; 1.5-3 d without upstream reply)"]
+        U2["U2 Golden outputs"]:::todo
+        U3["U3 Clean up<br/>minimal if no upstream reply"]:::todo
+        U4["U4 Port notes"]:::todo
+
+        ar_gold[("m68k/bsd/tst/<br/>*.1bk, *.2bk, *.sbk")]:::artifact
+        ar_series[("clean patch series<br/>bind.c, makefile, m68k.md, etc/, include/")]:::artifact
+        ar_notes[("doc/ port notes<br/>limits: 4-byte long long, 8-byte long double,<br/>bit-fields, -b/-n unsupported")]:::artifact
+    end
+
+    T4 --> U2
+    C6 --> U2
+    ar_1bk -.-> U2
+    U2 ==> ar_gold
+    U2 --o|final handover| H1b
+    U1 --> U3
+    U2 --> U3
+    ar_tool -.-> U3
+    U3 ==> ar_series
+    D3 --> U4
+    H3 --o U4
+    U4 ==> ar_notes
+
+    %% ------------------------------------------------------------------
+    subgraph PARK["Parking lot (not v1)"]
+        direction LR
+        P_C7["C7 Quality pass<br/>moveq, addq, lea, approach B a-regs"]:::optional
+        P_H4["H4 Self-compile stress test"]:::optional
+        P_C8["12-byte long double, was C8<br/>F12 ops, dagcheck.md, x87 to 68881 defconst"]:::optional
+        P_LL["8-byte long long<br/>I8/U8 pairs, Value.i fix"]:::optional
+    end
+
+    ar_gold -. after v1 .-> PARK
+
+    %% ------------------------------------------------------------------
+    classDef done fill:#c8e6c9,stroke:#2e7d32,color:#1b5e20
+    classDef todo fill:#ffffff,stroke:#455a64,color:#263238
+    classDef optional fill:#f5f5f5,stroke:#9e9e9e,stroke-dasharray:5 5,color:#616161
+    classDef input fill:#e3f2fd,stroke:#1565c0,color:#0d47a1
+    classDef artifact fill:#fff3e0,stroke:#ef6c00,color:#e65100
+    classDef external fill:#fce4ec,stroke:#ad1457,color:#880e4f
