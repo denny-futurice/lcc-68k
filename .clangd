@@ -1,0 +1,5 @@
+CompileFlags:
+  Add: [-std=c89, -Wall, -Wno-parentheses, -Wno-unused-value, -Wcomment, -Wno-implicit-int, -Wno-deprecated-non-prototype, -Wdeclaration-after-statement, -Isrc]
+  CompilationDatabase: .
+Diagnostics:
+  UnusedIncludes: None
