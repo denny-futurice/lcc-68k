@@ -43,10 +43,10 @@ Reading the range:
 
 ## M0: Orientation and ABI discovery
 
-- [ ] **L1 Read the spec.** `docs/interface4.pdf` §§1-11; reread §5 (dag
+- [x] **L1 Read the spec.** `docs/interface4.pdf` §§1-11; reread §5 (dag
   operators) and §10 (functions). Outcome: you can say what `function`,
   `gen`, `emit`, `local`, `defsymbol`, `address` each receive and produce.
-- [ ] **L2 Look at dags.** Run `rcc -target=symbolic` over 5-10 tiny C files
+- [x] **L2 Look at dags.** Run `rcc -target=symbolic` over 5-10 tiny C files
   (arithmetic, pointer deref, call with args, struct copy, `switch`, `for`).
   Outcome: a scratch note mapping each C construct to its dag operators.
   needs: host build (strategy §5).
