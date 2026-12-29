@@ -1,0 +1,72 @@
+erDiagram
+    %% Control Flow & DAG Layer (Passed via IR->gen)
+    CODE ||--o| CODE : "next / prev (doubly-linked list)"
+    CODE ||--o{ NODE : "u.forest (root DAG nodes)"
+    CODE ||--o| XENV : "u.block.x (saved reg masks)"
+
+    NODE ||--o| NODE : "link (next root in forest)"
+    NODE ||--o{ NODE : "kids[0..1] (DAG child operands)"
+    NODE ||--o{ SYMBOL : "syms[0..2] (leaf vars, consts, labels)"
+    NODE ||--|| XNODE : "x (lburg state, selected rule, regs)"
+
+    %% Symbol & Type Layer (Passed via defsymbol/local/function & Node.syms)
+    TABLE ||--o| TABLE : "previous (enclosing lexical scope)"
+    TABLE ||--o{ SYMBOL : "all / buckets (owns symbols)"
+
+    SYMBOL ||--o| SYMBOL : "up (enclosing scope list)"
+    SYMBOL ||--o| SYMBOL : "u.alias / u.l.equatedto / u.t.next"
+    SYMBOL ||--o{ SYMBOL : "u.f.callee[] (called functions)"
+    SYMBOL ||--|| TYPE : "type (data type descriptor)"
+    SYMBOL ||--o| VALUE : "u.c.v / u.limits.min..max"
+    SYMBOL ||--|| XSYMBOL : "x (backend name, offset, reg)"
+
+    %% Type Graph Layer
+    TYPE ||--o| TYPE : "type (element/return/pointed-to type)"
+    TYPE ||--o| SYMBOL : "u.sym (struct/union/enum tag)"
+    TYPE ||--o{ FIELD : "u.f.flist (struct/union members)"
+    TYPE ||--o{ TYPE : "u.f.proto[] (function prototype args)"
+
+    FIELD ||--o| FIELD : "link (next member)"
+    FIELD ||--|| TYPE : "type (member type)"
+
+    %% Key Attributes
+    CODE {
+        int kind "Blockbeg, Blockend, Gen, Jump, Label, Switch"
+        Node forest "u.forest"
+    }
+    NODE {
+        int op "Generic opcode + type + size (e.g. ADDI4)"
+        int count "CSE reference count"
+        Node kids "kids[0..1]"
+        Symbol syms "syms[0..2]"
+        Xnode x "Backend instruction/reg state"
+    }
+    SYMBOL {
+        string name "Identifier or constant string"
+        int scope "CONSTANTS, LABELS, GLOBAL, PARAM, LOCAL"
+        int sclass "AUTO, REGISTER, STATIC, EXTERN"
+        bitfield flags "addressed, temporary, generated, defined..."
+        Xsymbol x "Backend target metadata"
+    }
+    XSYMBOL {
+        string name "Assembly label or frame offset string"
+        int offset "Stack frame byte offset"
+        Symbol regnode "Assigned hardware register Symbol"
+    }
+    XNODE {
+        State state "lburg dynamic programming state"
+        int inst "Matched rule number"
+        Node kids "Matched nonterminal children"
+        Symbol reg "Allocated destination register"
+    }
+    TYPE {
+        int op "INT, UNSIGNED, FLOAT, POINTER, ARRAY, STRUCT, FUNCTION"
+        int size "Byte size"
+        int align "Byte alignment"
+    }
+    VALUE {
+        long i "Signed integer constant"
+        ulong u "Unsigned integer constant"
+        double d "Floating-point constant"
+        pointer p "Pointer/string constant"
+	}

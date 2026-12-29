@@ -1,0 +1,40 @@
+flowchart
+
+sourcode["
+<b>C Source code</b>
+
+int add(int a, int b) { return a + b + 4; }
+"] --> text_segment
+
+subgraph text_segment
+
+    subgraph function["function $name $type $signature $scope"]
+        subgraph scope["Scope definitions"]
+            a["Caller A"]
+            b["Caller B"] 
+        end
+
+        subgraph Bucket
+            1["RETI4"]
+            2["ADDI4"] 
+            3["ADDI4"] 
+            4["INDIRI4"] 
+            5["ADDRFP4"] 
+            6["INDIRI4"] 
+            7["ADDRFP4"] 
+            8["CNSTI4"] 
+
+            4 --- 5
+            6 --- 7
+            3 --- 4 & 6
+            8 --- 4
+            2 --- 3 & 8
+            1 --- 2
+            Bucket --- 1
+        end
+
+        7 --- b
+        5 --- a
+
+    end
+end
